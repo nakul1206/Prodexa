@@ -1,0 +1,87 @@
+# Prodexa
+
+**Prodexa** is a hybrid AI-powered product data enrichment engine. It takes raw, messy product catalog data (from multiple distributors, with inconsistent brand/manufacturer labeling) and resolves each item to a clean, canonical product record — manufacturer, brand, and standardized description — using a fast multi-tier pipeline instead of relying purely on LLM calls for every row.
+
+## How it works
+
+Prodexa resolves each product through a **3-tier hybrid pipeline**, prioritizing speed and cost, and only calling an LLM when genuinely necessary:
+
+1. **Tier 1 — Known Catalog Lookup**: Instantly resolves any product already present in a verified catalog. Zero API calls, sub-millisecond latency.
+2. **Tier 2 — Rule-Based Knowledge Base**: Matches distributor codes and description keywords against a self-learning knowledge graph. Distinguishes manufacturer-level confidence from brand-level confidence — so a distributor selling multiple brand lines (e.g. one manufacturer, several product brands) never gets a brand guessed incorrectly.
+3. **Tier 3 — Live LLM Extraction (Groq)**: For anything genuinely new or ambiguous, falls back to a live Groq LLM call to extract manufacturer, brand, and a normalized description — with rate limiting, retries, and graceful failure handling.
+
+Every successful LLM extraction feeds back into the knowledge base, so the system gets faster and cheaper over time as it sees more of a catalog.
+
+## Project structure
+
+Prodexa/
+├── backend/ # FastAPI service — REST API, database, routes
+├── ai-engine/ # Hybrid extraction pipeline (catalog lookup, rules, Groq LLM)
+├── frontend/ # React + Vite web UI
+├── data/ # Sample datasets and outputs
+└── docs/ # Documentation, including deployment guide
+
+
+## Tech stack
+
+- **Backend**: FastAPI, SQLAlchemy (SQLite / PostgreSQL)
+- **AI Engine**: Groq API (LLM inference), custom rule-based knowledge base
+- **Frontend**: React 19, Vite, Tailwind CSS
+
+## Getting started (local development)
+
+### Prerequisites
+- Python 3.10+
+- Node.js 18+
+- A free [Groq API key](https://console.groq.com)
+
+### 1. Backend setup
+
+```bash
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1   # Windows PowerShell
+# source .venv/bin/activate  # macOS/Linux
+
+pip install -r requirements.txt
+cp .env.example .env         # then fill in GROQ_API_KEY
+uvicorn main:app --reload --port 8000
+```
+
+### 2. Frontend setup
+
+```bash
+cd frontend
+npm install
+cp .env.example .env         # set VITE_API_BASE_URL if needed
+npm run dev
+```
+
+Visit `http://localhost:5173` in your browser.
+
+## Environment variables
+
+| Variable | Where | Description |
+|---|---|---|
+| `GROQ_API_KEY` | backend / ai-engine | Your Groq API key ([get one free](https://console.groq.com)) |
+| `GROQ_MODEL` | backend / ai-engine | Production model (default: `openai/gpt-oss-120b`) |
+| `GROQ_MODEL_DEMO` | backend / ai-engine | Faster demo model (default: `openai/gpt-oss-20b`) |
+| `CORS_ORIGINS` | backend | Comma-separated allowed frontend origins |
+| `DATABASE_URL` | backend | Database connection string (defaults to local SQLite) |
+| `VITE_API_BASE_URL` | frontend | URL of the backend API |
+
+See `docs/DEPLOYMENT.md` for full production deployment instructions.
+
+## API endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/products` | List all products in the catalog |
+| `POST` | `/api/analyze` | Submit a batch of raw product rows for enrichment |
+| `GET` | `/api/products/{id}` | Get a single resolved product record |
+| `GET` | `/api/products/{id}/export` | Export a product as JSON |
+| `GET` | `/api/products/{id}/export.csv` | Export a product as CSV |
+
+## Deployment
+
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full step-by-step guide to deploying the backend and frontend to production.
