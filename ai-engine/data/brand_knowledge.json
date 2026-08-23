@@ -1,0 +1,110 @@
+{
+  "by_distributor_code": {
+    "JAMIN": {
+      "manufacturer": "3M",
+      "default_brand": null,
+      "brands_seen": [
+        "3M",
+        "Cubitron II"
+      ],
+      "manuf_confidence": "high",
+      "brand_confidence": "low",
+      "seen_count": 3,
+      "last_seen": "2026-08-23T07:41:36.429959",
+      "brand_conflicts": 2
+    },
+    "MIRUS": {
+      "manufacturer": "Mirka Abrasives Inc",
+      "default_brand": null,
+      "brands_seen": [
+        "HIOLIT",
+        "Mirka Abrasives Inc"
+      ],
+      "manuf_confidence": "high",
+      "brand_confidence": "low",
+      "seen_count": 2,
+      "last_seen": "2026-08-23T07:43:15.964970",
+      "brand_conflicts": 1
+    },
+    "2435": {
+      "manufacturer": "Freud Inc",
+      "default_brand": "Diablo",
+      "brands_seen": [
+        "Diablo"
+      ],
+      "manuf_confidence": "high",
+      "brand_confidence": "high",
+      "seen_count": 3,
+      "last_seen": "2026-08-23T07:44:51.433600"
+    },
+    "FLUID": {
+      "manufacturer": "Grundfos",
+      "default_brand": "Grundfos",
+      "brands_seen": [
+        "Grundfos"
+      ],
+      "manuf_confidence": "low",
+      "brand_confidence": "low",
+      "seen_count": 1,
+      "last_seen": "2026-08-23T07:51:02.828354"
+    }
+  },
+  "by_keyword": {
+    "3m": {
+      "manufacturer": "3M",
+      "brand": "3M",
+      "confidence": "high",
+      "seen_count": 2,
+      "last_seen": "2026-08-23T07:41:36.429959"
+    },
+    "cubitron": {
+      "manufacturer": "3M",
+      "brand": "Cubitron II",
+      "confidence": "low",
+      "seen_count": 1,
+      "last_seen": "2026-08-23T07:41:19.387766"
+    },
+    "cubitron ii": {
+      "manufacturer": "3M",
+      "brand": "Cubitron II",
+      "confidence": "low",
+      "seen_count": 1,
+      "last_seen": "2026-08-23T07:41:19.387766"
+    },
+    "ii": {
+      "manufacturer": "3M",
+      "brand": "Cubitron II",
+      "confidence": "low",
+      "seen_count": 1,
+      "last_seen": "2026-08-23T07:41:19.387766"
+    },
+    "hiolit": {
+      "manufacturer": "Mirka Abrasives Inc",
+      "brand": "HIOLIT",
+      "confidence": "low",
+      "seen_count": 1,
+      "last_seen": "2026-08-23T07:42:13.783270"
+    },
+    "mirka abrasives inc": {
+      "manufacturer": "Mirka Abrasives Inc",
+      "brand": "Mirka Abrasives Inc",
+      "confidence": "low",
+      "seen_count": 1,
+      "last_seen": "2026-08-23T07:43:15.964970"
+    },
+    "diablo": {
+      "manufacturer": "Freud Inc",
+      "brand": "Diablo",
+      "confidence": "high",
+      "seen_count": 3,
+      "last_seen": "2026-08-23T07:44:51.433600"
+    },
+    "grundfos": {
+      "manufacturer": "Grundfos",
+      "brand": "Grundfos",
+      "confidence": "low",
+      "seen_count": 1,
+      "last_seen": "2026-08-23T07:51:02.828354"
+    }
+  }
+}

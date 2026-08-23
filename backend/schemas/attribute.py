@@ -20,6 +20,18 @@ class Attribute(BaseModel):
     evidence: Optional[str] = None
 
 
+class AttributeUpdateRequest(BaseModel):
+    """Payload for updating an existing product attribute."""
+    model_config = ConfigDict(extra="forbid")
+
+    value: Optional[str] = None
+    unit: Optional[str] = None
+    normalized_value: Optional[str] = None
+    normalized_unit: Optional[str] = None
+    confidence: Optional[int] = Field(None, ge=0, le=100)
+    status: Optional[AttributeStatus] = None
+
+
 class AttributesListResponse(BaseModel):
     """Response containing a list of attributes for a product."""
     model_config = ConfigDict(extra="forbid")

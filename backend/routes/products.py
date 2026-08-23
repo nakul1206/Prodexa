@@ -8,13 +8,23 @@ from models.product import Product as ProductModel
 from schemas.product import Product, ProductListItem, ProductListResponse
 from schemas.attribute import (
     Attribute,
+    AttributeUpdateRequest,
     AttributesListResponse,
     EvidenceItem,
     EvidenceListResponse,
 )
-from schemas.conflict import Conflict, ConflictValue, ConflictsListResponse
+from schemas.conflict import (
+    Conflict,
+    ConflictResolveRequest,
+    ConflictValue,
+    ConflictsListResponse,
+)
 from schemas.common import Source, ErrorResponse
 from schemas.enums import AttributeStatus
+from services.product_service import (
+    update_attribute_service,
+    resolve_conflict_service,
+)
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -106,6 +116,7 @@ def list_products(db: Session = Depends(get_db)):
             product_name=p.product_name,
             category=p.category,
             manufacturer=p.manufacturer,
+            brand=p.brand,
             completeness_score=p.completeness_score,
             overall_confidence=p.overall_confidence,
             review_required=p.review_required,
@@ -126,6 +137,7 @@ def build_canonical_product(db_product: ProductModel) -> Product:
         product_name=db_product.product_name,
         category=db_product.category,
         manufacturer=db_product.manufacturer,
+        brand=db_product.brand,
         completeness_score=db_product.completeness_score,
         overall_confidence=db_product.overall_confidence,
         attributes=attributes,
@@ -155,7 +167,6 @@ def get_product(product_id: str, db: Session = Depends(get_db)):
         )
 
     return build_canonical_product(db_product)
-
 
 
 @router.get(
@@ -240,3 +251,101 @@ def get_product_conflicts(product_id: str, db: Session = Depends(get_db)):
         total=len(conflicts),
         conflicts=conflicts,
     )
+
+
+@router.patch(
+    "/{product_id}/attributes/{attr_id}",
+    response_model=Product,
+    responses={
+        404: {
+            "model": ErrorResponse,
+            "description": "Product or attribute not found",
+        },
+        422: {
+            "model": ErrorResponse,
+            "description": "Validation error",
+        },
+    },
+    summary="Update product attribute",
+)
+def update_product_attribute(
+    product_id: str,
+    attr_id: str,
+    updates: AttributeUpdateRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Update specific fields of an attribute (e.g. status, normalized_value, unit, confidence)
+    and recompute the overall product review_required status in SQLite.
+    """
+    updated_product, error_code = update_attribute_service(
+        product_id=product_id,
+        attribute_id=attr_id,
+        updates=updates,
+        db=db,
+    )
+
+    if error_code == "PRODUCT_NOT_FOUND":
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"error": "Product not found", "code": "PRODUCT_NOT_FOUND"},
+        )
+    elif error_code == "ATTRIBUTE_NOT_FOUND":
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={
+                "error": f"Attribute '{attr_id}' not found for product '{product_id}'",
+                "code": "ATTRIBUTE_NOT_FOUND",
+            },
+        )
+
+    return build_canonical_product(updated_product)
+
+
+@router.post(
+    "/{product_id}/conflicts/{conflict_id}/resolve",
+    response_model=Product,
+    responses={
+        404: {
+            "model": ErrorResponse,
+            "description": "Product or conflict not found",
+        },
+        422: {
+            "model": ErrorResponse,
+            "description": "Validation error",
+        },
+    },
+    summary="Resolve product conflict",
+)
+def resolve_product_conflict(
+    product_id: str,
+    conflict_id: str,
+    resolution: ConflictResolveRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Resolve a specific data conflict for a product, optionally accept a chosen value,
+    and update product review_required state accordingly.
+    """
+    updated_product, error_code = resolve_conflict_service(
+        product_id=product_id,
+        conflict_id=conflict_id,
+        resolution=resolution,
+        db=db,
+    )
+
+    if error_code == "PRODUCT_NOT_FOUND":
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"error": "Product not found", "code": "PRODUCT_NOT_FOUND"},
+        )
+    elif error_code == "CONFLICT_NOT_FOUND":
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={
+                "error": f"Conflict '{conflict_id}' not found for product '{product_id}'",
+                "code": "CONFLICT_NOT_FOUND",
+            },
+        )
+
+    return build_canonical_product(updated_product)

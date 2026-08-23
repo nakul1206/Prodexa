@@ -28,3 +28,43 @@ def test_export_not_found(client):
         "error": "Product not found",
         "code": "PRODUCT_NOT_FOUND",
     }
+
+
+def test_export_product_csv_route(client):
+    """Test GET /api/products/{id}/export.csv returns CSV attachment with MANUFACTURER_NAME and BRAND_NAME."""
+    import csv, io
+    response = client.get("/api/products/HV-200/export.csv")
+    assert response.status_code == 200
+    assert "text/csv" in response.headers.get("content-type", "")
+    assert response.headers.get("content-disposition") == 'attachment; filename="HV-200_export.csv"'
+
+    reader = csv.DictReader(io.StringIO(response.text))
+    row = next(reader)
+    assert row.get("MANUFACTURER_NAME") == "Example Industries"
+    assert row.get("BRAND_NAME") == "Example Brand"
+    assert row.get("Product Name") == "Hydraulic Valve HV-200"
+
+
+def test_export_product_format_csv_query_param(client):
+    """Test GET /api/products/{id}/export?format=csv returns CSV attachment."""
+    import csv, io
+    response = client.get("/api/products/HV-200/export?format=csv")
+    assert response.status_code == 200
+    assert "text/csv" in response.headers.get("content-type", "")
+    assert response.headers.get("content-disposition") == 'attachment; filename="HV-200_export.csv"'
+
+    reader = csv.DictReader(io.StringIO(response.text))
+    row = next(reader)
+    assert row.get("MANUFACTURER_NAME") == "Example Industries"
+    assert row.get("BRAND_NAME") == "Example Brand"
+
+
+def test_export_csv_not_found(client):
+    """Test GET /api/products/DOES-NOT-EXIST/export.csv returns 404."""
+    response = client.get("/api/products/DOES-NOT-EXIST/export.csv")
+    assert response.status_code == 404
+    assert response.json() == {
+        "error": "Product not found",
+        "code": "PRODUCT_NOT_FOUND",
+    }
+

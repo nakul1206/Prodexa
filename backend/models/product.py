@@ -12,6 +12,7 @@ class Product(Base):
     product_name = Column(String, nullable=False)
     category = Column(String, nullable=False)
     manufacturer = Column(String, nullable=True)
+    brand = Column(String, nullable=True)
     completeness_score = Column(Integer, nullable=False)
     overall_confidence = Column(Integer, nullable=False)
     review_required = Column(Boolean, nullable=False, default=False)

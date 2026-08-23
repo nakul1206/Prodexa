@@ -148,6 +148,7 @@ def seed_mock_data(reset: bool = True):
             product_name="Hydraulic Valve HV-200",
             category="Industrial Valve",
             manufacturer="Example Industries",
+            brand="Example Brand",
             completeness_score=completeness_score,
             overall_confidence=overall_confidence,
             review_required=review_required,

@@ -12,6 +12,7 @@ class Product(BaseModel):
     product_name: str
     category: str
     manufacturer: Optional[str] = None
+    brand: Optional[str] = None
     completeness_score: int = Field(..., ge=0, le=100, description="Completeness score between 0 and 100")
     overall_confidence: int = Field(..., ge=0, le=100, description="Overall confidence score between 0 and 100")
     attributes: List[Attribute] = Field(default_factory=list)
@@ -27,6 +28,7 @@ class ProductListItem(BaseModel):
     product_name: str
     category: str
     manufacturer: Optional[str] = None
+    brand: Optional[str] = None
     completeness_score: int = Field(..., ge=0, le=100, description="Completeness score between 0 and 100")
     overall_confidence: int = Field(..., ge=0, le=100, description="Overall confidence score between 0 and 100")
     review_required: bool
@@ -46,8 +48,13 @@ class AnalyzeResponse(BaseModel):
     """Response returned upon successful analysis and ingestion of product data."""
     model_config = ConfigDict(extra="forbid")
 
-    product_id: str
+    product_id: Optional[str] = None
     status: str = "completed"
     message: Optional[str] = "Product analyzed and stored successfully"
+    processed: Optional[int] = None
+    failed: Optional[int] = None
+    product_ids: Optional[List[str]] = None
+    errors: Optional[List[dict]] = None
+    is_batch: Optional[bool] = None
 
 

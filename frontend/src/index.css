@@ -1,0 +1,117 @@
+﻿@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-main: #FFF7FA;
+    --bg-card: #FFFFFF;
+    --bg-subtle: #FFF1F6;
+    --bg-soft-rose: #FCE7F3;
+    --text-main: #111111;
+    --text-secondary: #6B7280;
+    --text-muted: #9CA3AF;
+    --border-color: #F1DDE5;
+    --rose-primary: #E11D72;
+    --rose-deep: #BE185D;
+    --rose-soft: #FCE7F3;
+    --accent-green: #16A34A;
+    --accent-amber: #D97706;
+    --accent-red: #DC2626;
+  }
+
+  body {
+    background-color: #FFF7FA;
+    color: #111111;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+  }
+
+  #root {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background-color: #FFF7FA;
+  }
+}
+
+/* Custom subtle 3D perspective animations */
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotateX(8deg) rotateY(-12deg);
+  }
+  50% {
+    transform: translateY(-8px) rotateX(12deg) rotateY(-8deg);
+  }
+}
+
+@keyframes floatReverse {
+  0%, 100% {
+    transform: translateY(0px) rotateX(6deg) rotateY(14deg);
+  }
+  50% {
+    transform: translateY(-6px) rotateX(10deg) rotateY(10deg);
+  }
+}
+
+@keyframes pulseCore {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes particleDrift {
+  0%, 100% {
+    transform: translateY(0px) translateX(0px);
+  }
+  50% {
+    transform: translateY(-10px) translateX(6px);
+  }
+}
+
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.transform-style-3d {
+  transform-style: preserve-3d;
+}
+
+.animate-float-slow {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+.animate-float-reverse {
+  animation: floatReverse 7s ease-in-out infinite;
+}
+
+.animate-pulse-core {
+  animation: pulseCore 4s ease-in-out infinite;
+}
+
+.animate-particle-drift {
+  animation: particleDrift 5s ease-in-out infinite;
+}
+
+/* Custom subtle scrollbar with soft rose tint */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #FFF7FA;
+}
+::-webkit-scrollbar-thumb {
+  background: #E8CFD9;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #D9B4C3;
+}

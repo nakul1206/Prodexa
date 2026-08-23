@@ -1,8 +1,41 @@
-@"
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
 *.py[cod]
-*.db
-.env
+*$py.class
+*.so
+.Python
+.pytest_cache/
+
+# Virtual environments
 .venv/
 venv/
-"@ | Set-Content .gitignore
+env/
+ENV/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# AI Engine Caches & Artifacts
+data/output/gemini_cache/
+ai-engine/data/output/*
+!ai-engine/data/output/.gitkeep
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

@@ -12,7 +12,15 @@ DEFAULT_DB_PATH = BASE_DIR / "productiq.db"
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
-    DATABASE_URL = f"sqlite:///{DEFAULT_DB_PATH}"
+    db_path = os.getenv("DB_PATH")
+    if db_path:
+        DATABASE_URL = f"sqlite:///{db_path}"
+    else:
+        DATABASE_URL = f"sqlite:///{DEFAULT_DB_PATH}"
+
+# SQLAlchemy 1.4+ compatibility for postgres:// URLs provided by cloud hosts
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 # Configure SQLite-specific args safely
 connect_args = {}

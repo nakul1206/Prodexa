@@ -1,11 +1,54 @@
 """
 AI Intelligence Engine Integration Service.
-Responsible for extracting and structuring product intelligence from uploaded PDF documents.
+Bridges the FastAPI backend directly to the real AI Engine pipeline in ai-engine/.
 Adheres strictly to the canonical Prodexa product contract.
 """
-import re
-import zlib
-from typing import Any, Dict
+import logging
+import os
+import shutil
+import sys
+import io
+from pathlib import Path
+from typing import Any, Dict, List
+import fitz  # PyMuPDF
+
+logger = logging.getLogger(__name__)
+
+# Ensure ai-engine directory is on sys.path so its internal modules (app.*) resolve cleanly
+AI_ENGINE_DIR = Path(__file__).resolve().parent.parent.parent / "ai-engine"
+if str(AI_ENGINE_DIR) not in sys.path:
+    sys.path.insert(0, str(AI_ENGINE_DIR))
+
+try:
+    from app.pipeline import process_product
+except ImportError as e:
+    raise ImportError(f"Failed to import AI Engine from {AI_ENGINE_DIR}: {e}")
+
+
+def _configure_tesseract():
+    """Detect and configure Tesseract executable path if not in system PATH."""
+    if shutil.which("tesseract"):
+        return
+    
+    # Common Windows installation directories (UB-Mannheim, standard Program Files)
+    potential_paths = [
+        os.environ.get("TESSERACT_PATH"),
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+        os.path.expanduser(r"~\AppData\Local\Programs\Tesseract-OCR\tesseract.exe"),
+    ]
+    for p in potential_paths:
+        if p and os.path.isfile(p):
+            try:
+                import pytesseract
+                pytesseract.pytesseract.tesseract_cmd = p
+                logger.info("Configured Tesseract binary at %s", p)
+            except Exception:
+                pass
+            break
+
+
+_configure_tesseract()
 
 
 class InvalidFileError(Exception):
@@ -18,55 +61,95 @@ class AnalysisError(Exception):
     pass
 
 
-def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
-    """Extract readable text streams from raw PDF bytes without external dependencies."""
-    text_chunks = []
-    # Search for PDF streams
-    for match in re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, re.DOTALL):
-        stream_data = match.group(1)
-        # Try decompression (FlateDecode)
-        try:
-            decompressed = zlib.decompress(stream_data)
-            strings = re.findall(rb"\((.*?)\)", decompressed)
-            for s in strings:
-                try:
-                    text_chunks.append(s.decode("utf-8", errors="ignore"))
-                except Exception:
-                    pass
-        except Exception:
-            strings = re.findall(rb"\((.*?)\)", stream_data)
-            for s in strings:
-                try:
-                    text_chunks.append(s.decode("utf-8", errors="ignore"))
-                except Exception:
-                    pass
+class NoTextExtractedError(AnalysisError):
+    """Raised when a PDF document contains no extractable text layer or readable content even after OCR."""
+    pass
 
-    # Also search for plain text strings in parentheses
-    for match in re.finditer(rb"\((.*?)\)", pdf_bytes):
-        try:
-            chunk = match.group(1).decode("utf-8", errors="ignore")
-            if len(chunk) > 2 and chunk not in text_chunks:
-                text_chunks.append(chunk)
-        except Exception:
-            pass
 
-    return " ".join(text_chunks)
+def _ocr_page_fallback(page: fitz.Page) -> str:
+    """
+    Attempt OCR on an image-based/scanned page using PyMuPDF's OCR or pytesseract.
+    Returns stripped OCR text or empty string if OCR engine/tessdata is unavailable.
+    """
+    page_num = getattr(page, "number", 0) + 1
+
+    # 1. Try PyMuPDF built-in OCR support
+    try:
+        tp = page.get_textpage_ocr(dpi=150, language="eng")
+        ocr_text = page.get_text("text", textpage=tp).strip()
+        if ocr_text:
+            logger.info("PyMuPDF OCR successfully extracted text from page %d (%d chars)", page_num, len(ocr_text))
+            return ocr_text
+    except Exception as e:
+        logger.warning(
+            "PyMuPDF get_textpage_ocr failed on page %d: %s. (Tesseract / tessdata may not be installed or configured)",
+            page_num,
+            e,
+        )
+
+    # 2. Try pytesseract as secondary fallback
+    try:
+        import pytesseract
+        from PIL import Image
+
+        _configure_tesseract()
+        pix = page.get_pixmap(dpi=150)
+        img = Image.open(io.BytesIO(pix.tobytes("png")))
+        ocr_text = pytesseract.image_to_string(img).strip()
+        if ocr_text:
+            logger.info("pytesseract successfully extracted text from page %d (%d chars)", page_num, len(ocr_text))
+            return ocr_text
+    except Exception as e:
+        logger.warning(
+            "pytesseract OCR fallback failed on page %d: %s. (Ensure Tesseract-OCR binary is installed on your system)",
+            page_num,
+            e,
+        )
+
+    return ""
+
+
+def extract_pdf_pages_from_bytes(
+    file_bytes: bytes,
+    filename: str,
+    ocr_threshold: int = 20,
+) -> List[Dict[str, Any]]:
+    """
+    Extract page text structures from raw PDF bytes using PyMuPDF.
+    If a page has fewer characters than ocr_threshold, it attempts per-page OCR fallback.
+    """
+    pages = []
+    try:
+        doc = fitz.open(stream=file_bytes, filetype="pdf")
+        for page_num in range(len(doc)):
+            page = doc.load_page(page_num)
+            text = page.get_text("text").strip()
+
+            # If page text is sparse/empty (e.g. scanned image), attempt OCR for that page only
+            if len(text) < ocr_threshold:
+                ocr_text = _ocr_page_fallback(page)
+                if ocr_text:
+                    text = ocr_text
+
+            pages.append({
+                "page": page_num + 1,
+                "text": text,
+            })
+    except Exception as e:
+        raise InvalidFileError(f"Corrupted or unreadable PDF document '{filename}': {e}")
+    return pages
 
 
 def analyze_pdf_document(file_bytes: bytes, filename: str) -> Dict[str, Any]:
     """
-    Process an uploaded PDF document and return a canonical structured Product dictionary.
+    Process an uploaded PDF document through the real AI Engine pipeline.
 
-    Validates:
-    - PDF header / signature (%PDF)
-    - File extension (.pdf)
-    - File non-emptiness
-
-    Extracts:
-    - Product identity (ID, Name, Category, Manufacturer)
-    - Attributes with confidence scores, units, normalization, and source citations
-    - Conflicts with conflicting values and resolution status
-    - Completeness and overall confidence scores
+    1. Validates PDF format and signature.
+    2. Extracts real page content and text streams (with per-page OCR fallback).
+    3. Verifies that the document contains readable text content.
+    4. Invokes AI pipeline (Gemini extraction, unit normalization, logical validation,
+       confidence calculation, conflict detection, attribute enrichment).
+    5. Returns the raw ProductIntelligence dictionary output for downstream canonical adaptation.
     """
     if not filename or not filename.lower().endswith(".pdf"):
         raise InvalidFileError("Invalid file type. Only PDF documents (.pdf) are supported.")
@@ -77,175 +160,170 @@ def analyze_pdf_document(file_bytes: bytes, filename: str) -> Dict[str, Any]:
     if not file_bytes.startswith(b"%PDF") and b"%PDF" not in file_bytes[:1024]:
         raise InvalidFileError("Invalid PDF header. File is not a valid PDF document.")
 
-    # Extract text from PDF content
-    extracted_text = extract_text_from_pdf_bytes(file_bytes)
     clean_filename = filename.strip()
 
-    # Determine product identity
-    product_id = "HV-200"
-    product_name = "Hydraulic Valve HV-200"
-    category = "Industrial Valve"
-    manufacturer = "Example Industries"
-    completeness_score = 94
-    overall_confidence = 96
-    review_required = False
+    # 1. Extract real text and pages from PDF (with per-page OCR fallback)
+    extracted_pages = extract_pdf_pages_from_bytes(file_bytes, clean_filename)
 
-    # Check for specific model identifiers in filename or text
-    id_match = re.search(r"\b([A-Z]{2,4}-\d{2,4})\b", clean_filename + " " + extracted_text)
-    if id_match:
-        product_id = id_match.group(1)
+    full_text = "\n\n".join(
+        f"[Page {p['page']}]\n{p['text']}" for p in extracted_pages if p.get("text")
+    )
 
-    if "sensor" in clean_filename.lower() or "sensor" in extracted_text.lower():
-        product_name = f"Digital Pressure Sensor {product_id}"
-        category = "Pressure Sensor"
-        manufacturer = "SensorTech Solutions"
-        completeness_score = 95
-        overall_confidence = 92
-        attributes = [
+    # 2. Check if the document truly has no extractable text
+    if not full_text or len(full_text.strip()) < 10:
+        raise NoTextExtractedError(
+            f"No extractable text found in '{clean_filename}'. The document appears to be a blank or scanned image without an OCR-readable text layer."
+        )
+
+    source_data = {
+        "filename": clean_filename,
+        "Part_Desc": full_text[:4000],
+        "full_text": full_text,
+        "pages": extracted_pages,
+    }
+
+    # 3. Invoke real AI Engine pipeline
+    try:
+        product_intelligence = process_product(source_data, clean_filename)
+        return product_intelligence.model_dump()
+    except Exception as e:
+        raise AnalysisError(f"AI Engine extraction failed: {str(e)}")
+
+
+PLACEHOLDER_VALUES = {
+    "-- unbranded --",
+    "-- no unilog brand --",
+    "-- no dib brand --",
+    "-- unknown --",
+    "-- n/a --",
+    "-- none --",
+    "unbranded",
+    "none",
+    "null",
+    "n/a",
+}
+
+
+def _clean_csv_value(val: Any) -> str:
+    if val is None:
+        return ""
+    val_str = str(val).strip()
+    if val_str.lower() in PLACEHOLDER_VALUES:
+        return ""
+    return val_str
+
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+
+def _process_single_csv_row(row_idx: int, cleaned_row: Dict[str, str], clean_filename: str):
+    """Worker function to process a single CSV row in a thread pool."""
+    try:
+        product_intelligence = process_product(cleaned_row, clean_filename)
+        return (
+            row_idx,
             {
-                "id": "attr_001",
-                "name": "Pressure Range",
-                "value": "0-10",
-                "unit": "bar",
-                "normalized_value": "0-10",
-                "normalized_unit": "bar",
-                "confidence": 99,
-                "status": "verified",
-                "source": {"file": clean_filename, "page": 1},
-                "evidence": "Pressure measuring range: 0 to 10 bar",
+                "row_index": row_idx,
+                "product": product_intelligence.model_dump(),
             },
+            None,
+        )
+    except Exception as e:
+        logger.warning("Failed to process row %d in CSV %s: %s", row_idx, clean_filename, e)
+        return (
+            row_idx,
+            None,
             {
-                "id": "attr_002",
-                "name": "Output Signal",
-                "value": "4-20",
-                "unit": "mA",
-                "normalized_value": "4-20",
-                "normalized_unit": "mA",
-                "confidence": 95,
-                "status": "verified",
-                "source": {"file": clean_filename, "page": 2},
-                "evidence": "Analog output current: 4-20 mA",
+                "row_index": row_idx,
+                "part_num": cleaned_row.get("Mfg_Part_Num", ""),
+                "error": str(e),
             },
-        ]
-        conflicts = []
-    else:
-        # Canonical HV-200 industrial valve intelligence
-        attributes = [
-            {
-                "id": "attr_001",
-                "name": "Maximum Pressure",
-                "value": "200",
-                "unit": "bar",
-                "normalized_value": "200",
-                "normalized_unit": "bar",
-                "confidence": 98,
-                "status": "verified",
-                "source": {
-                    "file": clean_filename if clean_filename else "datasheet.pdf",
-                    "page": 4,
-                },
-                "evidence": "Maximum operating pressure: 200 bar",
-            },
-            {
-                "id": "attr_002",
-                "name": "Material",
-                "value": "SS316",
-                "unit": None,
-                "normalized_value": "SS316",
-                "normalized_unit": None,
-                "confidence": 94,
-                "status": "verified",
-                "source": {
-                    "file": clean_filename if clean_filename else "datasheet.pdf",
-                    "page": 2,
-                },
-                "evidence": "Body material: Stainless Steel 316 (SS316)",
-            },
-            {
-                "id": "attr_003",
-                "name": "Operating Temperature",
-                "value": "-20 to 120",
-                "unit": "°C",
-                "normalized_value": "-20 to 120",
-                "normalized_unit": "°C",
-                "confidence": 91,
-                "status": "verified",
-                "source": {
-                    "file": clean_filename if clean_filename else "datasheet.pdf",
-                    "page": 4,
-                },
-                "evidence": "Operating temperature range: -20°C to 120°C",
-            },
-            {
-                "id": "attr_004",
-                "name": "Weight",
-                "value": "4.8",
-                "unit": "kg",
-                "normalized_value": "4.8",
-                "normalized_unit": "kg",
-                "confidence": 63,
-                "status": "inferred",
-                "source": {
-                    "file": "catalog.pdf",
-                    "page": 7,
-                },
-                "evidence": "Approximate unit shipping weight: 4.8 kg",
-            },
-            {
-                "id": "attr_005",
-                "name": "Certification",
-                "value": "ISO 9001",
-                "unit": None,
-                "normalized_value": "ISO 9001",
-                "normalized_unit": None,
-                "confidence": 97,
-                "status": "verified",
-                "source": {
-                    "file": "spec_sheet.pdf",
-                    "page": 1,
-                },
-                "evidence": "Manufactured under ISO 9001 certified quality management",
-            },
-        ]
-        conflicts = [
-            {
-                "id": "conf_001",
-                "attribute_id": None,
-                "attribute_name": "Maximum Pressure",
-                "description": None,
-                "conflicting_values": [
-                    {
-                        "value": "200 bar",
-                        "unit": None,
-                        "source": {
-                            "file": "website",
-                            "page": None,
-                        },
-                        "evidence": None,
-                    },
-                    {
-                        "value": "250 bar",
-                        "unit": None,
-                        "source": {
-                            "file": "catalog.pdf",
-                            "page": 7,
-                        },
-                        "evidence": None,
-                    },
-                ],
-                "status": "review",
-            }
-        ]
-        review_required = True
+        )
+
+
+def analyze_csv_document(file_bytes: bytes, filename: str, max_workers: int = 5) -> Dict[str, Any]:
+    """
+    Process an uploaded CSV dataset of product records through the AI Engine pipeline
+    concurrently using a ThreadPoolExecutor.
+    
+    - Parses CSV records, stripping placeholder/unbranded values.
+    - Runs rows concurrently via ThreadPoolExecutor (capped at max_workers=5 to avoid 429 rate limit spikes).
+    - Collects per-row successes and catches row-level failures gracefully.
+    - Reassembles results in original row order.
+    - Returns structured batch results containing all products and error details.
+    """
+    import csv
+
+    if not filename or not filename.lower().endswith(".csv"):
+        raise InvalidFileError("Invalid file type. Only CSV documents (.csv) are supported.")
+
+    if not file_bytes or len(file_bytes) == 0:
+        raise InvalidFileError("Uploaded CSV file is empty.")
+
+    clean_filename = filename.strip()
+    
+    try:
+        csv_text = file_bytes.decode("utf-8-sig", errors="replace")
+    except Exception as e:
+        raise InvalidFileError(f"Could not decode CSV text: {e}")
+
+    stream = io.StringIO(csv_text)
+    reader = csv.DictReader(stream)
+
+    if not reader.fieldnames:
+        raise InvalidFileError("CSV file has no header row or columns.")
+
+    valid_rows = []
+    total_rows = 0
+
+    for row_idx, raw_row in enumerate(reader, start=1):
+        total_rows += 1
+        
+        # Clean row values
+        cleaned_row = {
+            k.strip(): _clean_csv_value(v)
+            for k, v in raw_row.items()
+            if k is not None
+        }
+
+        # Check if row has any non-empty content
+        has_content = any(cleaned_row.values())
+        if not has_content:
+            logger.info("Skipping empty row %d in CSV %s", row_idx, clean_filename)
+            continue
+
+        valid_rows.append((row_idx, cleaned_row))
+
+    # Process valid rows concurrently using ThreadPoolExecutor
+    raw_results = []
+    if valid_rows:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [
+                executor.submit(_process_single_csv_row, row_idx, cleaned_row, clean_filename)
+                for row_idx, cleaned_row in valid_rows
+            ]
+            for future in as_completed(futures):
+                raw_results.append(future.result())
+
+    # Reassemble results in original sequential row order
+    raw_results.sort(key=lambda x: x[0])
+
+    products = []
+    errors = []
+    for _, prod_item, err_item in raw_results:
+        if prod_item is not None:
+            products.append(prod_item)
+        if err_item is not None:
+            errors.append(err_item)
+
+    if not products and errors:
+        raise AnalysisError(f"All {len(errors)} rows in CSV failed processing: {errors[0]['error']}")
 
     return {
-        "product_id": product_id,
-        "product_name": product_name,
-        "category": category,
-        "manufacturer": manufacturer,
-        "completeness_score": completeness_score,
-        "overall_confidence": overall_confidence,
-        "attributes": attributes,
-        "conflicts": conflicts,
-        "review_required": review_required,
+        "filename": clean_filename,
+        "total_rows": total_rows,
+        "processed": len(products),
+        "failed": len(errors),
+        "products": products,
+        "errors": errors,
     }

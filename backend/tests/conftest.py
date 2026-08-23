@@ -37,6 +37,7 @@ def seed_test_db(db):
         product_name="Hydraulic Valve HV-200",
         category="Industrial Valve",
         manufacturer="Example Industries",
+        brand="Example Brand",
         completeness_score=100,
         overall_confidence=89,
         review_required=True,
