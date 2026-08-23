@@ -1,1 +1,0 @@
-# ProductIQ backend test suite
