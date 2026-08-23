@@ -1,0 +1,8 @@
+pydantic
+python-dotenv
+PyMuPDF
+requests
+beautifulsoup4
+pandas
+google-genai
+pytest
